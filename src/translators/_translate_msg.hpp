@@ -36,7 +36,7 @@
 #include <voltbro/echo/echo_service_1_0.hpp>
 #include <cyphal_ros2_bridge/srv/echo.hpp>
 
-using CyphalDriveSimpleState = legacy_DriveSimpleState_1_0;
+using CyphalDriveSimpleState = legacy_DriveSimpleState_1_0;  // TODO: remove, or move to legacy:: namespace
 using EchoRequest = voltbro_echo_echo_service_Request_1_0;
 using EchoResponse = voltbro_echo_echo_service_Response_1_0;
 using Integer32 = uavcan_primitive_scalar_Integer32_1_0;
