@@ -8,7 +8,7 @@
 #include <cyphal/providers/LinuxCAN.h>
 #include <cyphal/allocators/o1/o1_allocator.h>
 
-#include <uavcan/node/Heartbeat_1_0.h>
+#include <uavcan/node/Heartbeat_1_0.hpp>
 
 #include "common.hpp"
 #include "translators/translators.hpp"
@@ -16,7 +16,7 @@
 using namespace CyphalROS2;
 using namespace std::chrono_literals;
 
-TYPE_ALIAS(HBeat, uavcan_node_Heartbeat_1_0)
+using HBeat = uavcan_node_Heartbeat_1_0;
 
 BridgeNode::BridgeNode(const rclcpp::NodeOptions& options): Node("cyphal_bridge", options) {
     const std::string config_param_name = "config_file";
@@ -33,37 +33,38 @@ BridgeNode::BridgeNode(const rclcpp::NodeOptions& options): Node("cyphal_bridge"
         "Setting up cyphal with <node_id: " << +node_id << ", interface: " << interface_name << ">"
     );
 
-    interface = std::shared_ptr<CyphalInterface>(CyphalInterface::create_heap<LinuxCAN, O1Allocator>(
+    interface = CyphalAsync::create_heap<LinuxCAN, O1Allocator>(
         node_id,
         interface_name,
         1000,
         DEFAULT_CONFIG
-    ));
+    );
 }
 
 std::shared_ptr<BridgeNode> BridgeNode::create_bridge(const rclcpp::NodeOptions& options) {
-    auto bridge_node = new BridgeNode(options);
-
-    // needed to allocate a control block for shared_from_this
-    auto shared_bridge_ptr = std::shared_ptr<BridgeNode>(bridge_node);
+    auto bridge_node = std::shared_ptr<BridgeNode>(new BridgeNode(options));
 
     for (const json& connection: bridge_node->config_json.at("connections")) {
         bridge_node->add_connection(connection);
     }
-    bridge_node->hbeat_timer = bridge_node->create_wall_timer(1000ms, std::bind(&BridgeNode::hbeat_cb, bridge_node));
-    bridge_node->interface->start_threads();
+    bridge_node->hbeat_timer = bridge_node->create_wall_timer(1000ms, std::bind(&BridgeNode::hbeat_cb, bridge_node.get()));
+    if (!bridge_node->ros_services.empty()) {
+        bridge_node->poll_timer = bridge_node->create_wall_timer(1ms, [bus = bridge_node->interface] {
+            bus->poll();
+        });
+    }
+    bridge_node->interface->start_threads(50, AsyncDispatch::Manual);
 
-    return bridge_node->get_shared();
+    return bridge_node;
 }
 
 void BridgeNode::hbeat_cb() {
     static CanardTransferID hbeat_transfer_id = 0;
 
-    HBeat::Type heartbeat_msg = {
-        .uptime = static_cast<uint32_t>(round(get_clock()->now().seconds())),
-        .health = {uavcan_node_Health_1_0_NOMINAL},
-        .mode = {uavcan_node_Mode_1_0_OPERATIONAL}
-    };
+    HBeat heartbeat_msg{};
+    heartbeat_msg.uptime = static_cast<uint32_t>(round(get_clock()->now().seconds()));
+    heartbeat_msg.health.value = uavcan_node_Health_1_0_NOMINAL;
+    heartbeat_msg.mode.value = uavcan_node_Mode_1_0_OPERATIONAL;
     interface->send_msg<HBeat>(
         &heartbeat_msg,
         uavcan_node_Heartbeat_1_0_FIXED_PORT_ID_,
@@ -72,12 +73,12 @@ void BridgeNode::hbeat_cb() {
 }
 
 BridgeNode::~BridgeNode() {
-    for (auto& map_item: cyphal_subscriptions) {
-        std::get<std::unique_ptr<IMultipleListener>>(map_item).reset();
-    }
-    for (auto& vec_item: cyphal_listeners) {
-        vec_item.reset();
-    }
+    poll_timer.reset();
+    hbeat_timer.reset();
+    interface->stop_all_threads();
+    ros_services.clear();
+    ros_subscriptions.clear();
+    cyphal_subscriptions.clear();
 
     if (interface->is_up()) {
         std::cout << "Processing last CAN TX messages. Deadline: +5s" << std::endl;
@@ -89,10 +90,6 @@ BridgeNode::~BridgeNode() {
         }
         std::cout << "All messages processed" << std::endl;
     }
-
-    std::cout << "Freeing CyphalInterface" << std::endl;
-    interface.reset();
-    std::cout << "CyphalInterface exists: " << (bool(interface) ? "yes" : "no") << std::endl;
 }
 
 void BridgeNode::parsing_error(const std::string& error) {
@@ -104,14 +101,25 @@ void BridgeNode::add_connection(const json& connection) {
     const std::string& type_id = connection.at("type");
 
     const auto& cyphal_info = connection.at("cyphal");
-    bool has_register_name = cyphal_info.contains("register");
-    const std::string register_name = has_register_name ? static_cast<std::string>(cyphal_info.at("register")) : "";
+    const auto& ros_info = connection.at("ros");
+    const std::string& ros_name = ros_info.at("name");
+    const std::string ros_type_info = ros_info.value("type", "topic");
+    const bool is_register = cyphal_info.contains("register");
+    if (is_register && ros_type_info != "service") {
+        parsing_error("cyphal.register requires ros.type=service");
+    }
+    if (is_register && (!cyphal_info.contains("node") || cyphal_info.contains("port") ||
+                        ros_info.contains("direction"))) {
+        parsing_error("Register requires cyphal.node and prohibits cyphal.port and ros.direction");
+    }
+    if (cyphal_info.contains("node") && (!cyphal_info.at("node").is_number_integer() ||
+        cyphal_info.at("node") < 0 || cyphal_info.at("node") > CANARD_NODE_ID_MAX)) {
+        parsing_error("Invalid Cyphal node ID");
+    }
+    const CanardNodeID other_node_id = cyphal_info.value("node", 0);
     CanardPortID read_port = 0;
     CanardPortID write_port = 0;
     if (cyphal_info.contains("port")) {
-        if (has_register_name) {
-            parsing_error("Register prohibits custom ports");
-        }
         const auto& port_info = cyphal_info.at("port");
         switch (port_info.type()) {
             case json::value_t::object:
@@ -127,24 +135,48 @@ void BridgeNode::add_connection(const json& connection) {
                 read_port = write_port = static_cast<CanardPortID>(port_info);
         }
     }
-    bool has_target_id = cyphal_info.contains("node");
-    if (!has_target_id && has_register_name) {
-        parsing_error("Register requires target node");
+    if (ros_type_info == "service") {
+        // CyphalAsync subscribes lazily. Reject incompatible bindings at startup.
+        const auto port = is_register ? CyphalServiceTraits<RegisterAccessRequest>::port_id : write_port;
+        const auto& type = is_register ? "register" : type_id;
+        const auto [it, inserted] = service_types.emplace(port, type);
+        if (!inserted && it->second != type) {
+            parsing_error("Conflicting Cyphal service types on port " + std::to_string(port));
+        }
     }
-    const CanardNodeID other_node_id = has_target_id ? static_cast<CanardNodeID>(cyphal_info.at("node")) : 0;
 
-    const auto& ros_info = connection.at("ros");
-    const std::string& ros_name = ros_info.at("name");
+    using namespace cyphal_ros2_bridge::srv;
+    if (is_register) {
+        const auto key = cyphal_info.at("register").get<std::string>();
+        if (key.empty() || key.size() > uavcan_register_Name_1_0_name_ARRAY_CAPACITY_) {
+            parsing_error("Register name must contain 1 to 255 bytes");
+        }
+        rclcpp::ServiceBase::SharedPtr service;
+        if (type_id == "Boolean") {
+            service = create_register<RegisterBoolean>(*this, ros_name, *interface, other_node_id, key);
+        }
+        else if (type_id == "Integer32") {
+            service = create_register<RegisterInteger32>(*this, ros_name, *interface, other_node_id, key);
+        }
+        else if (type_id == "Float32") {
+            service = create_register<RegisterFloat32>(*this, ros_name, *interface, other_node_id, key);
+        }
+        else if (type_id == "String") {
+            service = create_register<RegisterString>(*this, ros_name, *interface, other_node_id, key);
+        }
+        else {
+            parsing_error("Unsupported register type: " + type_id);
+        }
+        ros_services.push_back(service);
+        return;
+    }
+
     const bool is_single_topic = ros_info.value("is_single_topic", true);
     std::string ros_read_name, ros_write_name;
     ros_read_name = ros_write_name = ros_name;
     ROSType ros_type = ROSType::TOPIC;
-    const std::string& ros_type_info = ros_info.value("type", "topic");
     if (ros_type_info == "topic") {
         ros_type = ROSType::TOPIC;
-        if (has_register_name) {
-            parsing_error("Cyphal errors can only be bound to ros services, not topics");
-        }
     }
     else if (ros_type_info == "service") {
         ros_type = ROSType::SERVICE;
@@ -186,7 +218,7 @@ void BridgeNode::add_connection(const json& connection) {
     RCLCPP_INFO_STREAM(
         get_logger(),
         "Creating connection with <type: " << type_id << ", "
-        << "register: " << register_name << ", node_id: " << +other_node_id << ", "
+        << "node_id: " << +other_node_id << ", "
         << "read_port: " << +read_port << ", write_port: " << + write_port << ", "
         << "ros_read_name: " << ros_read_name << ", " << "ros_write_name: " << ros_write_name << ", "
         << "ros_type: " << (ros_type == ROSType::TOPIC ? "topic" : "service") << ", "
@@ -238,29 +270,26 @@ void BridgeNode::add_connection(const json& connection) {
         }
     }
     else {
-        if (!has_register_name) {
-            auto cyphal_response_sub = create_ros_service(
-                type_id,
-                get_shared(),
-                ros_name,
-                interface,
-                write_port,
-                other_node_id
-            );
-            if (cyphal_response_sub) {
-                cyphal_listeners.push_back(std::move(cyphal_response_sub));
-                type_found = true;
-            }
+        rclcpp::ServiceBase::SharedPtr service;
+        if (type_id == "HMI.Led") {
+            service = create_ros_service<LEDServiceRequest, CallHMILed>(
+                *this, ros_name, *interface, write_port, other_node_id);
         }
-        else {
-            // TODO
+        else if (type_id == "HMI.Beeper") {
+            service = create_ros_service<BeeperServiceRequest, CallHMIBeeper>(
+                *this, ros_name, *interface, write_port, other_node_id);
+        }
+        else if (type_id == "Echo") {
+            service = create_ros_service<EchoRequest, cyphal_ros2_bridge::srv::Echo>(
+                *this, ros_name, *interface, write_port, other_node_id);
+        }
+        if (service) {
+            ros_services.push_back(service);
+            type_found = true;
         }
     }
 
     if (!type_found) {
-        parsing_error(
-            "Match not found: <type: " + type_id + ", ros_type: " + ros_type_info +
-            ", is_register: " + (has_register_name ? "true" : "false") + ">"
-        );
+        parsing_error("Match not found: <type: " + type_id + ", ros_type: " + ros_type_info + ">");
     }
 }

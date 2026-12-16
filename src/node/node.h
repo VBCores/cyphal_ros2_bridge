@@ -6,7 +6,7 @@
 
 #include <json.hpp>
 
-#include <cyphal/cyphal.h>
+#include <cyphal/async_api.hpp>
 #include <cyphal/subscriptions/subscription.h>
 
 #include "common.hpp"
@@ -29,12 +29,13 @@ enum class ROSDirection {
 class BridgeNode : public rclcpp::Node {
 private:
     json config_json;
-    std::shared_ptr<CyphalInterface> interface;
+    std::shared_ptr<CyphalAsync> interface;
 
-    rclcpp::TimerBase::SharedPtr hbeat_timer;
+    rclcpp::TimerBase::SharedPtr hbeat_timer, poll_timer;
 
     std::map<CanardPortID, std::unique_ptr<IMultipleListener>> cyphal_subscriptions;
-    std::vector<std::unique_ptr<TransferListener>> cyphal_listeners;
+    std::map<CanardPortID, std::string> service_types;
+    std::vector<rclcpp::ServiceBase::SharedPtr> ros_services;
     std::vector<rclcpp::SubscriptionBase::SharedPtr> ros_subscriptions;
 
     void add_connection(const json& connection);

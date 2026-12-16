@@ -1,0 +1,7 @@
+bool write
+string value
+---
+bool success
+string value
+bool is_mutable
+bool persistent

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.8)
+cmake_minimum_required(VERSION 3.15)
 project(cyphal_ros2_bridge)
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -13,7 +13,6 @@ if(CMAKE_BUILD_TYPE MATCHES "Debug")
     add_compile_options(-g -O0)
 endif()
 
-add_compile_options(-std=c++17)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_C_STANDARD 11)
 
@@ -23,6 +22,7 @@ set(Boost_USE_STATIC_RUNTIME OFF)
 
 get_filename_component(CYPHAL_DIR "libs/libcxxcanard" ABSOLUTE)
 message(STATUS "${CMAKE_CURRENT_LIST_DIR} | Using <${CYPHAL_DIR}> as directory of libcxxcanard")
+set(LIBCXXCANARD_POSITION_INDEPENDENT_CODE ON)
 add_subdirectory(${CYPHAL_DIR} ${PROJECT_BINARY_DIR}/build/libcxxcanard)
 
 find_package(ament_cmake REQUIRED)
@@ -40,16 +40,25 @@ rosidl_generate_interfaces(${PROJECT_NAME}
     "msg/PowerButtons.msg"
     "srv/CallHMIBeeper.srv"
     "srv/CallHMILed.srv"
+    "srv/RegisterBoolean.srv"
+    "srv/RegisterInteger32.srv"
+    "srv/RegisterFloat32.srv"
+    "srv/RegisterString.srv"
     "srv/Echo.srv"
 )
 
 file(GLOB_RECURSE SOURCES "src/*.cpp")
 add_executable(cyphal_bridge ${SOURCES})
+include(libs/libcxxcanard/examples/cyphal_types.cmake)
+cyphal_add_dsdl_types(cyphal_bridge
+    TYPE_REPOS
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/types/public_regulated_data_types
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/types/voltbro
+)
+
 target_include_directories(cyphal_bridge PUBLIC
     include
     src
-    libs/types
-    libs/libvoltbro
     libs/nlohmann
     ${CYPHAL_DIR}
     ${COMMON_LIBS_DIR}

@@ -28,14 +28,47 @@
             }
         },
         {
-            "type": "Boolean",
-            "ros": {
-                "type": "service",
-                "name": "/node9/example.str"
-            },
+            "type": "String",
             "cyphal": {
                 "register": "example.str",
                 "node": 9
+            },
+            "ros": {
+                "type": "service",
+                "name": "/node9/example/str"
+            }
+        },
+        {
+            "type": "Integer32",
+            "cyphal": {
+                "register": "example.counter",
+                "node": 9
+            },
+            "ros": {
+                "type": "service",
+                "name": "/node9/example/counter"
+            }
+        },
+        {
+            "type": "Boolean",
+            "cyphal": {
+                "register": "example.enabled",
+                "node": 9
+            },
+            "ros": {
+                "type": "service",
+                "name": "/node9/example/enabled"
+            }
+        },
+        {
+            "type": "Float32",
+            "cyphal": {
+                "register": "example.gain",
+                "node": 9
+            },
+            "ros": {
+                "type": "service",
+                "name": "/node9/example/gain"
             }
         }
     ]

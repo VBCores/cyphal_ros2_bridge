@@ -1,162 +1,74 @@
 #pragma once
 
 #include <chrono>
-#include <thread>
 #include <optional>
-#include <mutex>
 
 #include <rclcpp/rclcpp.hpp>
-
-#include <voltbro/ros/ros2.hpp>
-#include <cyphal/cyphal.h>
+#include <cyphal/async_api.hpp>
 
 #include "_translate_msg.hpp"
 
 namespace CyphalROS2 {
 
-using namespace std::chrono_literals;
-
-template <class CyphalRequestType, class CyphalResponseType, class ROSType>
-class CyphalServiceBackend
-    : public ROS2ServiceProvider<ROSType>
-    , public AbstractSubscription<CyphalResponseType>
-{
-protected:
-    std::shared_ptr<rclcpp::Node> node_;
-    std::map<
-        CanardTransferID,
-        std::optional<std::pair<
-            std::shared_ptr<typename CyphalResponseType::Type>,
-            CanardRxTransfer  // FIXME: avoid copying
-        >>
-    > requests_info;
-    std::mutex requests_info_lock;
-    InterfacePtr interface; // FIXME: should use interface from AbstractSubscription
-
-    CanardNodeID target_node_id;
-    CanardTransferID transfer_id = 0;
-
-public:
-    CyphalServiceBackend(
-        std::shared_ptr<rclcpp::Node> node,
-        const std::string& service_name,
-        InterfacePtr& interface,
-        CanardPortID port_id,
-        CanardNodeID target_node_id
-    )
-        : interface(interface)
-        , node_(node)
-        , ROS2ServiceProvider<ROSType>(node, service_name)
-        , AbstractSubscription<CyphalResponseType>(interface, port_id, CanardTransferKindResponse)
-        , target_node_id(target_node_id)
-    {}
-
-    void callback(
-        const std::shared_ptr<typename ROSType::Request> ros_request,
-        std::shared_ptr<typename ROSType::Response> ros_response
-    ) override {
-        RCLCPP_DEBUG(node_->get_logger(), "Got request, sending to Cyphal");
-
-        typename CyphalRequestType::Type cyphal_request = translate_ros_msg<
-            const std::shared_ptr<typename ROSType::Request>&,
-            typename CyphalRequestType::Type
-        >(ros_request);
-
-        CanardTransferID current_transfer_id = transfer_id;
-        RCLCPP_DEBUG(node_->get_logger(), "Saving transfer_id <%u>", current_transfer_id);
-
-        {
-            std::lock_guard<std::mutex> lock(requests_info_lock);
-            requests_info[current_transfer_id] = std::nullopt;
-        }
-        interface->send_request<CyphalRequestType>(
-            &cyphal_request,
-            AbstractSubscription<CyphalResponseType>::port_id,
-            &transfer_id,
-            target_node_id
-        );
-
-        bool is_ok = false;
-        size_t wait_counter = 0;
-        while (wait_counter < 11) {
-            {
-                std::lock_guard<std::mutex> lock(requests_info_lock);
-                if (!requests_info.count(current_transfer_id)) {
-                    RCLCPP_ERROR(node_->get_logger(),
-                                 "Response slot for <%u> deleted before handling",
-                                 current_transfer_id);
-                    return;
-                }
-                if (!requests_info[current_transfer_id]) {
-                    // Not ready yet
-                } else {
-                    RCLCPP_DEBUG(node_->get_logger(), "Translating response for <%u>", current_transfer_id);
-                    auto [cyphal_response, transfer_obj] =
-                        requests_info[current_transfer_id].value();
-                    *ros_response = translate_cyphal_msg<
-                        const std::shared_ptr<typename CyphalResponseType::Type>&,
-                        typename ROSType::Response
-                    >(cyphal_response, &transfer_obj);
-                    is_ok = true;
-                    break;
-                }
-            }
-            std::this_thread::sleep_for(10ms);
-            wait_counter++;
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(requests_info_lock);
-            requests_info.erase(current_transfer_id);
-        }
-
-        if (!is_ok) {
-            RCLCPP_WARN(node_->get_logger(), "No response for transfer_id <%u>", current_transfer_id);
-        }
-    }
-
-    // Cyphal callback
-    void handler(
-        const std::shared_ptr<typename CyphalResponseType::Type>& msg,
-        CanardRxTransfer* transfer
-    ) override {
-        CanardTransferID tid = transfer->metadata.transfer_id;
-
-        RCLCPP_DEBUG(node_->get_logger(), "Got transfer_id <%u>", tid);
-        std::lock_guard<std::mutex> lock(requests_info_lock);
-        if (!requests_info.count(tid)) {
-            RCLCPP_ERROR(node_->get_logger(), "Response refers to non-existent or timed out transfer_id <%u>", tid);
-            return;
-        }
-        if (requests_info[tid]) {
-            RCLCPP_ERROR(node_->get_logger(), "Received repeated response for transfer_id <%u>", tid);
-            return;
-        }
-        RCLCPP_DEBUG(node_->get_logger(), "Saving response from Cyphal for <%u>", tid);
-        requests_info[tid] = {msg, *transfer};
-    }
-};
-
-#define MATCH_TYPE_SRV(type_name, cyphal_request_type, cyphal_response_type, ros_type)             \
-    if (type_id == type_name) {                                                                    \
-        return std::make_unique<                                                                   \
-            CyphalServiceBackend<cyphal_request_type, cyphal_response_type, ros_type>              \
-        >(node, service_name, interface, port_id, target_id);                                      \
-    }
-
-inline std::unique_ptr<TransferListener> create_ros_service(
-    const std::string& type_id,
-    std::shared_ptr<rclcpp::Node> node,
-    const std::string& service_name,
-    InterfacePtr& interface,
-    CanardPortID port_id,
-    CanardNodeID target_id
+template <class Request, class Service, class Encode, class Decode>
+rclcpp::ServiceBase::SharedPtr create_deferred_service(
+    rclcpp::Node& node, const std::string& name, CyphalAsync& bus,
+    CanardPortID port, CanardNodeID target, Encode encode, Decode decode
 ) {
-    MATCH_TYPE_SRV("HMI.Led", LEDServiceRequest, LEDServiceResponse, cyphal_ros2_bridge::srv::CallHMILed)
-    MATCH_TYPE_SRV("HMI.Beeper", BeeperServiceRequest, BeeperServiceResponse, cyphal_ros2_bridge::srv::CallHMIBeeper)
-    MATCH_TYPE_SRV("Echo", EchoRequest, EchoResponse, cyphal_ros2_bridge::srv::Echo)
+    using Response = typename CyphalServiceTraits<Request>::Response;
+    return node.create_service<Service>(name, [&bus, port, target, encode, decode, logger = node.get_logger()](
+        std::shared_ptr<rclcpp::Service<Service>> service,
+        std::shared_ptr<rmw_request_id_t> header,
+        std::shared_ptr<typename Service::Request> input
+    ) {
+        // Keep the ROS request identity until poll() dispatches the Cyphal completion.
+        auto reply = [service, header, input, decode, logger, port, target](
+            const std::optional<Response>& result, RequestStatus status
+        ) {
+            typename Service::Response output{};
+            if (result) {
+                decode(*input, *result, output);
+            } else {
+                const char* reason;
+                switch (status) {
+                    case RequestStatus::Timeout: reason = "timeout"; break;
+                    case RequestStatus::Busy: reason = "busy"; break;
+                    case RequestStatus::Cancelled: reason = "cancelled"; break;
+                    case RequestStatus::InvalidArgument: reason = "invalid request"; break;
+                    case RequestStatus::InvalidResponse: reason = "invalid response"; break;
+                    default: reason = "transport error"; break;
+                }
+                RCLCPP_WARN(logger, "%s: %s (node %u, port %u)",
+                            service->get_service_name(), reason, target, port);
+            }
+            try {
+                service->send_response(*header, output);
+            } catch (const rclcpp::exceptions::RCLError& error) {
+                RCLCPP_ERROR(logger, "%s: %s", service->get_service_name(), error.what());
+            }
+        };
 
-    return nullptr;
+        Request request{};
+        if (!encode(input, request)) {
+            reply(std::nullopt, RequestStatus::InvalidArgument);
+            return;
+        }
+        bus.call_service(target, port, request, std::chrono::milliseconds(110)).then(std::move(reply));
+    });
+}
+
+template <class Request, class Service>
+rclcpp::ServiceBase::SharedPtr create_ros_service(
+    rclcpp::Node& node, const std::string& name, CyphalAsync& bus, CanardPortID port, CanardNodeID target
+) {
+    using Response = typename CyphalServiceTraits<Request>::Response;
+    return create_deferred_service<Request, Service>(node, name, bus, port, target,
+        [](const auto& input, Request& request) {
+            return translate_ros_msg(*input, request);
+        },
+        [](const auto&, const Response& response, typename Service::Response& output) {
+            output = translate_cyphal_msg<const Response&, typename Service::Response>(response, nullptr);
+        });
 }
 
 }

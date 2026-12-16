@@ -1,0 +1,7 @@
+bool write
+int32 value
+---
+bool success
+int32 value
+bool is_mutable
+bool persistent

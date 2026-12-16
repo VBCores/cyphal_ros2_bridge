@@ -1,6 +1,9 @@
 [submodule "libs/libcxxcanard"]
 	path = libs/libcxxcanard
 	url = git@github.com:VBCores/libcxxcanard.git
-[submodule "libs/libvoltbro"]
-	path = libs/libvoltbro
-	url = git@github.com:VBCores/libvoltbro.git
+[submodule "libs/types/public_regulated_data_types"]
+	path = libs/types/public_regulated_data_types
+	url = https://github.com/OpenCyphal/public_regulated_data_types.git
+[submodule "libs/types/voltbro"]
+	path = libs/types/voltbro
+	url = git@github.com:voltbro/cyphal-types.git

@@ -1,51 +1,51 @@
 #pragma once
 
+#include <cstring>
 #include <string>
-#include <boost/format.hpp>
 
 #include <cyphal/cyphal.h>
 
-#include <uavcan/si/unit/angle/Scalar_1_0.h>
-#include <uavcan/primitive/scalar/Real32_1_0.h>
-#include <uavcan/si/unit/angular_velocity/Scalar_1_0.h>
-#include <uavcan/si/unit/velocity/Scalar_1_0.h>
+#include <uavcan/si/unit/angle/Scalar_1_0.hpp>
+#include <uavcan/primitive/scalar/Real32_1_0.hpp>
+#include <uavcan/si/unit/angular_velocity/Scalar_1_0.hpp>
+#include <uavcan/si/unit/velocity/Scalar_1_0.hpp>
 #include <std_msgs/msg/float32.hpp>
 
-#include <uavcan/primitive/scalar/Integer32_1_0.h>
+#include <uavcan/primitive/scalar/Integer32_1_0.hpp>
 #include <std_msgs/msg/int32.hpp>
 
-#include <voltbro/battery/state_1_0.h>
+#include <voltbro/battery/state_1_0.hpp>
 #include <sensor_msgs/msg/battery_state.hpp>
 
-#include <voltbro/battery/buttons_1_0.h>
+#include <voltbro/battery/buttons_1_0.hpp>
 #include <cyphal_ros2_bridge/msg/power_buttons.hpp>
 
-#include <voltbro/hmi/beeper_service_1_0.h>
+#include <voltbro/hmi/beeper_service_1_0.hpp>
 #include <cyphal_ros2_bridge/srv/call_hmi_beeper.hpp>
 
-#include <voltbro/hmi/led_service_1_0.h>
+#include <voltbro/hmi/led_service_1_0.hpp>
 #include <cyphal_ros2_bridge/srv/call_hmi_led.hpp>
 
-#include <uavcan/diagnostic/Record_1_1.h>
+#include <uavcan/diagnostic/Record_1_1.hpp>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 
-#include <voltbro/echo/echo_service_1_0.h>
+#include <voltbro/echo/echo_service_1_0.hpp>
 #include <cyphal_ros2_bridge/srv/echo.hpp>
 
-TYPE_ALIAS(EchoRequest, voltbro_echo_echo_service_Request_1_0)
-TYPE_ALIAS(EchoResponse, voltbro_echo_echo_service_Response_1_0)
-TYPE_ALIAS(Integer32, uavcan_primitive_scalar_Integer32_1_0)
-TYPE_ALIAS(Real32, uavcan_primitive_scalar_Real32_1_0)
-TYPE_ALIAS(Velocity, uavcan_si_unit_velocity_Scalar_1_0)
-TYPE_ALIAS(AngularVelocity, uavcan_si_unit_angular_velocity_Scalar_1_0)
-TYPE_ALIAS(VBBatteryState, voltbro_battery_state_1_0)
-TYPE_ALIAS(VBPowerButtons, voltbro_battery_buttons_1_0)
-TYPE_ALIAS(DiagnosticRecord, uavcan_diagnostic_Record_1_1)
-TYPE_ALIAS(Angle, uavcan_si_unit_angle_Scalar_1_0)
-TYPE_ALIAS(LEDServiceRequest, voltbro_hmi_led_service_Request_1_0)
-TYPE_ALIAS(LEDServiceResponse, voltbro_hmi_led_service_Response_1_0)
-TYPE_ALIAS(BeeperServiceRequest, voltbro_hmi_beeper_service_Request_1_0)
-TYPE_ALIAS(BeeperServiceResponse, voltbro_hmi_beeper_service_Response_1_0)
+using EchoRequest = voltbro_echo_echo_service_Request_1_0;
+using EchoResponse = voltbro_echo_echo_service_Response_1_0;
+using Integer32 = uavcan_primitive_scalar_Integer32_1_0;
+using Real32 = uavcan_primitive_scalar_Real32_1_0;
+using Velocity = uavcan_si_unit_velocity_Scalar_1_0;
+using AngularVelocity = uavcan_si_unit_angular_velocity_Scalar_1_0;
+using VBBatteryState = voltbro_battery_state_1_0;
+using VBPowerButtons = voltbro_battery_buttons_1_0;
+using DiagnosticRecord = uavcan_diagnostic_Record_1_1;
+using Angle = uavcan_si_unit_angle_Scalar_1_0;
+using LEDServiceRequest = voltbro_hmi_led_service_Request_1_0;
+using LEDServiceResponse = voltbro_hmi_led_service_Response_1_0;
+using BeeperServiceRequest = voltbro_hmi_beeper_service_Request_1_0;
+using BeeperServiceResponse = voltbro_hmi_beeper_service_Response_1_0;
 
 namespace CyphalROS2 {
 
@@ -57,184 +57,159 @@ inline ToB translate_cyphal_msg(FromA, CanardRxTransfer*);
 
 // ---------- Some utils ---------------
 
-inline uavcan_primitive_String_1_0 std_to_uavcan(const std::string& str) {
-    /*
-    if (str.size() > uavcan_primitive_String_1_0_value_ARRAY_CAPACITY_) {
-        throw std::length_error("String exceeds array capacity");
-    }*/
-    uavcan_primitive_String_1_0 result{};
-    result.value.count = str.size();
-    std::memcpy(result.value.elements, str.data(), str.size());
-
-    return result;
-}
-
-inline void std_to_uavcan_inplace(uavcan_primitive_String_1_0& to, const std::string& from) {
-    /*
-    if (str.size() > uavcan_primitive_String_1_0_value_ARRAY_CAPACITY_) {
-        throw std::length_error("String exceeds array capacity");
-    }*/
-    to.value.count = from.size();
-    std::memcpy(to.value.elements, from.data(), from.size());
-}
-
 inline std::string uavcan_to_std(const uavcan_primitive_String_1_0& uavcan_string) {
     return std::string(reinterpret_cast<const char*>(uavcan_string.value.elements), uavcan_string.value.count);
 }
 
 // ---------- HMI LED service ----------
 
-template <>
-inline LEDServiceRequest::Type translate_ros_msg(
-    const std::shared_ptr<cyphal_ros2_bridge::srv::CallHMILed::Request>& ros_request
+inline bool translate_ros_msg(
+    const cyphal_ros2_bridge::srv::CallHMILed::Request& ros_request, LEDServiceRequest& cyphal_request
 ) {
-    auto cyphal_request = LEDServiceRequest::Type();
-    cyphal_request.r.value = ros_request->led.r;
-    cyphal_request.g.value = ros_request->led.g;
-    cyphal_request.b.value = ros_request->led.b;
-    cyphal_request.interface.value = ros_request->led.interface;
-    cyphal_request.duration.second = ros_request->led.duration;
-    cyphal_request.frequency.hertz = ros_request->led.frequency;
-    return cyphal_request;
+    cyphal_request.r.value = ros_request.led.r;
+    cyphal_request.g.value = ros_request.led.g;
+    cyphal_request.b.value = ros_request.led.b;
+    cyphal_request.interface.value = ros_request.led.interface;
+    cyphal_request.duration.second = ros_request.led.duration;
+    cyphal_request.frequency.hertz = ros_request.led.frequency;
+    return true;
 }
 
 template <>
 inline cyphal_ros2_bridge::srv::CallHMILed::Response translate_cyphal_msg(
-    const std::shared_ptr<LEDServiceResponse::Type>& cyphal_response, CanardRxTransfer* /*transfer*/
+    const LEDServiceResponse& cyphal_response, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_response = cyphal_ros2_bridge::srv::CallHMILed::Response();
-    ros_response.accepted = cyphal_response->accepted.value;
+    ros_response.accepted = cyphal_response.accepted.value;
     return ros_response;
 }
 
 // ---------- HMI Beeper service ----------
 
-template <>
-inline BeeperServiceRequest::Type translate_ros_msg(
-    const std::shared_ptr<cyphal_ros2_bridge::srv::CallHMIBeeper::Request>& ros_request
+inline bool translate_ros_msg(
+    const cyphal_ros2_bridge::srv::CallHMIBeeper::Request& ros_request, BeeperServiceRequest& cyphal_request
 ) {
-    auto cyphal_request = BeeperServiceRequest::Type();
-    cyphal_request.duration.second = ros_request->beeper.duration;
-    cyphal_request.frequency.hertz = ros_request->beeper.frequency;
-    return cyphal_request;
+    cyphal_request.duration.second = ros_request.beeper.duration;
+    cyphal_request.frequency.hertz = ros_request.beeper.frequency;
+    return true;
 }
 
 template <>
 inline cyphal_ros2_bridge::srv::CallHMIBeeper::Response translate_cyphal_msg(
-    const std::shared_ptr<BeeperServiceResponse::Type>& cyphal_response, CanardRxTransfer* /*transfer*/
+    const BeeperServiceResponse& cyphal_response, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_response = cyphal_ros2_bridge::srv::CallHMIBeeper::Response();
-    ros_response.accepted = cyphal_response->accepted.value;
+    ros_response.accepted = cyphal_response.accepted.value;
     return ros_response;
 }
 
 // ---------- Echo service ----------
 
-template <>
-inline EchoRequest::Type translate_ros_msg(
-    const std::shared_ptr<cyphal_ros2_bridge::srv::Echo::Request>& ros_request
+inline bool translate_ros_msg(
+    const cyphal_ros2_bridge::srv::Echo::Request& ros_request, EchoRequest& cyphal_request
 ) {
-    auto cyphal_request = EchoRequest::Type();
-    std_to_uavcan_inplace(cyphal_request.ping, ros_request->ping);
-    return cyphal_request;
+    if (ros_request.ping.size() > sizeof(cyphal_request.ping.value.elements)) return false;
+    cyphal_request.ping.value.count = ros_request.ping.size();
+    std::memcpy(cyphal_request.ping.value.elements, ros_request.ping.data(), ros_request.ping.size());
+    return true;
 }
 
 template <>
 inline cyphal_ros2_bridge::srv::Echo::Response translate_cyphal_msg(
-    const std::shared_ptr<EchoResponse::Type>& cyphal_response, CanardRxTransfer* /*transfer*/
+    const EchoResponse& cyphal_response, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_response = cyphal_ros2_bridge::srv::Echo::Response();
-    ros_response.pong = uavcan_to_std(cyphal_response->pong);
+    ros_response.pong = uavcan_to_std(cyphal_response.pong);
     return ros_response;
 }
 
 // ---------- Scalar Float32 <-> Real32 ----------
 
 template <>
-inline Real32::Type translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
-    auto cyphal_msg = Real32::Type();
+inline Real32 translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
+    auto cyphal_msg = Real32();
     cyphal_msg.value = ros_msg->data;
     return cyphal_msg;
 }
 
 template <>
 inline std_msgs::msg::Float32 translate_cyphal_msg(
-    const std::shared_ptr<Real32::Type>& cyphal_msg, CanardRxTransfer* /*transfer*/
+    const Real32& cyphal_msg, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_msg = std_msgs::msg::Float32();
-    ros_msg.data = cyphal_msg->value;
+    ros_msg.data = cyphal_msg.value;
     return ros_msg;
 }
 
 // ---------- Scalar Integer32 <-> Int32 ----------
 
 template <>
-inline Integer32::Type translate_ros_msg(const std::shared_ptr<std_msgs::msg::Int32>& ros_msg) {
-    auto cyphal_msg = Integer32::Type();
+inline Integer32 translate_ros_msg(const std::shared_ptr<std_msgs::msg::Int32>& ros_msg) {
+    auto cyphal_msg = Integer32();
     cyphal_msg.value = ros_msg->data;
     return cyphal_msg;
 }
 
 template <>
 inline std_msgs::msg::Int32 translate_cyphal_msg(
-    const std::shared_ptr<Integer32::Type>& cyphal_msg, CanardRxTransfer* /*transfer*/
+    const Integer32& cyphal_msg, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_msg = std_msgs::msg::Int32();
-    ros_msg.data = cyphal_msg->value;
+    ros_msg.data = cyphal_msg.value;
     return ros_msg;
 }
 
 // ---------- Angle ----------
 
 template <>
-inline Angle::Type translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
-    auto cyphal_msg = Angle::Type();
+inline Angle translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
+    auto cyphal_msg = Angle();
     cyphal_msg.radian = ros_msg->data;
     return cyphal_msg;
 }
 
 template <>
 inline std_msgs::msg::Float32 translate_cyphal_msg(
-    const std::shared_ptr<Angle::Type>& cyphal_msg, CanardRxTransfer* /*transfer*/
+    const Angle& cyphal_msg, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_msg = std_msgs::msg::Float32();
-    ros_msg.data = cyphal_msg->radian;
+    ros_msg.data = cyphal_msg.radian;
     return ros_msg;
 }
 
 // ---------- Angular Velocity ----------
 
 template <>
-inline AngularVelocity::Type translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
-    auto cyphal_msg = AngularVelocity::Type();
+inline AngularVelocity translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
+    auto cyphal_msg = AngularVelocity();
     cyphal_msg.radian_per_second = ros_msg->data;
     return cyphal_msg;
 }
 
 template <>
 inline std_msgs::msg::Float32 translate_cyphal_msg(
-    const std::shared_ptr<AngularVelocity::Type>& cyphal_msg, CanardRxTransfer* /*transfer*/
+    const AngularVelocity& cyphal_msg, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_msg = std_msgs::msg::Float32();
-    ros_msg.data = cyphal_msg->radian_per_second;
+    ros_msg.data = cyphal_msg.radian_per_second;
     return ros_msg;
 }
 
 // ---------- Linear Velocity ----------
 
 template <>
-inline Velocity::Type translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
-    auto cyphal_msg = Velocity::Type();
+inline Velocity translate_ros_msg(const std::shared_ptr<std_msgs::msg::Float32>& ros_msg) {
+    auto cyphal_msg = Velocity();
     cyphal_msg.meter_per_second = ros_msg->data;
     return cyphal_msg;
 }
 
 template <>
 inline std_msgs::msg::Float32 translate_cyphal_msg(
-    const std::shared_ptr<Velocity::Type>& cyphal_msg, CanardRxTransfer* /*transfer*/
+    const Velocity& cyphal_msg, CanardRxTransfer* /*transfer*/
 ) {
     auto ros_msg = std_msgs::msg::Float32();
-    ros_msg.data = cyphal_msg->meter_per_second;
+    ros_msg.data = cyphal_msg.meter_per_second;
     return ros_msg;
 }
 
@@ -242,31 +217,31 @@ inline std_msgs::msg::Float32 translate_cyphal_msg(
 
 template <>
 inline sensor_msgs::msg::BatteryState translate_cyphal_msg(
-    const std::shared_ptr<VBBatteryState::Type>& bat_info,
+    const VBBatteryState& bat_info,
     CanardRxTransfer* /*transfer*/
 ) {
     sensor_msgs::msg::BatteryState battery;
 
-    battery.voltage = bat_info->voltage.volt;
-    battery.current = bat_info->current.ampere;
-    battery.charge = bat_info->charge.coulomb / 3.6f;
-    battery.capacity = bat_info->capacity.coulomb / 3.6f;
+    battery.voltage = bat_info.voltage.volt;
+    battery.current = bat_info.current.ampere;
+    battery.charge = bat_info.charge.coulomb / 3.6f;
+    battery.capacity = bat_info.capacity.coulomb / 3.6f;
     battery.percentage = (battery.capacity > 0.0f) ? (battery.charge / battery.capacity) : 0.0f;
 
-    battery.design_capacity = bat_info->design_capacity.coulomb / 3.6f;
+    battery.design_capacity = bat_info.design_capacity.coulomb / 3.6f;
 
-    battery.power_supply_status = bat_info->power_supply_status.value;
-    battery.power_supply_health = bat_info->power_supply_health.value;
-    battery.power_supply_technology = bat_info->power_supply_technology.value;
-    battery.present = (bat_info->is_present.value == 1);
+    battery.power_supply_status = bat_info.power_supply_status.value;
+    battery.power_supply_health = bat_info.power_supply_health.value;
+    battery.power_supply_technology = bat_info.power_supply_technology.value;
+    battery.present = (bat_info.is_present.value == 1);
 
     battery.location = std::string(
-        reinterpret_cast<const char*>(bat_info->location.value.elements),
-        bat_info->location.value.count
+        reinterpret_cast<const char*>(bat_info.location.value.elements),
+        bat_info.location.value.count
     );
     battery.serial_number = std::string(
-        reinterpret_cast<const char*>(bat_info->serial_number.value.elements),
-        bat_info->serial_number.value.count
+        reinterpret_cast<const char*>(bat_info.serial_number.value.elements),
+        bat_info.serial_number.value.count
     );
 
     return battery;
@@ -276,12 +251,12 @@ inline sensor_msgs::msg::BatteryState translate_cyphal_msg(
 
 template <>
 inline cyphal_ros2_bridge::msg::PowerButtons translate_cyphal_msg(
-    const std::shared_ptr<VBPowerButtons::Type>& buttons_info,
+    const VBPowerButtons& buttons_info,
     CanardRxTransfer* transfer
 ) {
     cyphal_ros2_bridge::msg::PowerButtons buttons;
-    buttons.emergency = buttons_info->emergency_button.value;
-    buttons.user = buttons_info->user_button.value;
+    buttons.emergency = buttons_info.emergency_button.value;
+    buttons.user = buttons_info.user_button.value;
     return buttons;
 }
 
@@ -289,17 +264,17 @@ inline cyphal_ros2_bridge::msg::PowerButtons translate_cyphal_msg(
 
 template <>
 inline diagnostic_msgs::msg::DiagnosticStatus translate_cyphal_msg(
-    const std::shared_ptr<DiagnosticRecord::Type>& diagnostic,
+    const DiagnosticRecord& diagnostic,
     CanardRxTransfer* transfer
 ) {
     diagnostic_msgs::msg::DiagnosticStatus ros_diagnostic;
 
-    ros_diagnostic.name = (boost::format("Node %1%") % transfer->metadata.remote_node_id).str();
-    ros_diagnostic.hardware_id = (boost::format("%1%") % transfer->metadata.remote_node_id).str();
-    ros_diagnostic.message = reinterpret_cast<const char*>(diagnostic->text.elements);
+    ros_diagnostic.hardware_id = std::to_string(transfer->metadata.remote_node_id);
+    ros_diagnostic.name = "Node " + ros_diagnostic.hardware_id;
+    ros_diagnostic.message.assign(reinterpret_cast<const char*>(diagnostic.text.elements), diagnostic.text.count);
 
     uint8_t severity;
-    switch (diagnostic->severity.value) {
+    switch (diagnostic.severity.value) {
         case uavcan_diagnostic_Severity_1_0_TRACE:
         case uavcan_diagnostic_Severity_1_0_DEBUG:
         case uavcan_diagnostic_Severity_1_0_INFO:

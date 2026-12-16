@@ -23,7 +23,7 @@ void ros_callback_to_cyphal(
     }*/
     auto cyphal_msg = translate_ros_msg<
         const typename FromROSType::SharedPtr&,
-        typename ToCyphalType::Type
+        ToCyphalType
     >(ros_msg_ptr);
     interface->send_msg<ToCyphalType>(&cyphal_msg, port_id, transfer_id_ptr);
 }

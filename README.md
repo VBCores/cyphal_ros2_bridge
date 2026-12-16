@@ -13,7 +13,9 @@
 
 ### 1. Установка зависимостей
 
-Убедитесь, что у вас установлен ROS2 (*тестировали на jazzy*) и все необходимые зависимости. Добавьте этот пакет в свой ROS-workspace (не забудьте скачать сабмодули - `git clone --recurse-submodules` или после клонирования - `git submodule update --init --recursive`) и соберите пакет (`catkin_make`, `source devel/setup.bash`).
+Убедитесь, что у вас установлен ROS2 (*тестировали на jazzy*) и все необходимые зависимости. Добавьте этот пакет в свой ROS-workspace (не забудьте скачать сабмодули - `git clone --recurse-submodules` или после клонирования - `git submodule update --init --recursive`) и соберите пакет (`colcon build --packages-select cyphal_ros2_bridge`, `source install/setup.bash`).
+
+Для генерации типов нужен `nnvg` (Nunavut) или `uv`. При сборке `cyphal_add_dsdl_types` читает DSDL из подмодулей `libs/types/public_regulated_data_types` и `libs/types/voltbro`. C-заголовки и C++ traits создаются в `build/cyphal_ros2_bridge/cyphal_types/{c,traits}`. В коде моста подключайте сгенерированные `.hpp`. Для Python-примера нужны отдельно сгенерированные Python-модули PyCyphal.
 
 ### 2. Конфигурация
 
@@ -51,13 +53,13 @@
 
 **Поле `ros`:**
 
-- `type` — тип сущности ROS, topic или service.
+- `type` — тип биндинга — `topic` или `service`.
 - `direction` — направление передачи для топиков: read (Cyphal→ROS), write (ROS→Cyphal), bi (двунаправленно).
 - `name` — имя ROS-топика или сервиса.
 
 #### Примеры
 
-Топик диагностики (bi-directional):
+Диагностика `uavcan.diagnostic.Record.1.1` поддерживает только чтение из Cyphal в ROS.
 
 ```json
 {
@@ -65,7 +67,7 @@
     "cyphal": { "port": 8184 },
     "ros": {
         "type": "topic",
-        "direction": "bi",
+        "direction": "read",
         "name": "/diagnostic"
     }
 }
@@ -84,23 +86,35 @@
 }
 ```
 
-Работа с регистром (bool-типа):
+#### Регистры
 
-> TODO: регистры пока не реализованы (со стороны ROS)
+Каждый регистр доступен как отдельный ROS-сервис. Укажите `ros.type = service`, имя регистра в `cyphal.register` и номер узла в `cyphal.node`. Поля `cyphal.port` и `ros.direction` тут не нужны. Мост использует стандартный сервис `uavcan.register.Access.1.0` на порту 384.
 
 ```json
 {
-    "type": "Boolean",
-    "ros": {
-        "type": "service",
-        "name": "/node13/storage/static_value"
-    },
-    "cyphal": {
-        "register": "storage.static_value",
-        "node": 13
-    }
+    "type": "Integer32",
+    "cyphal": { "register": "example.counter", "node": 9 },
+    "ros": { "type": "service", "name": "/node9/example/counter" }
 }
 ```
+
+| `type` | ROS-сервис в `cyphal_ros2_bridge/srv` | Поле `value` |
+| --- | --- | --- |
+| Boolean | RegisterBoolean | bool |
+| Integer32 | RegisterInteger32 | int32 |
+| Float32 | RegisterFloat32 | float32 |
+| String | RegisterString | string до 256 байт |
+
+Чтение и запись используют один сервис. При чтении (`write: false` по умолчанию) поле `value` игнорируется. При записи укажите `write: true` и значение.
+
+```bash
+ros2 service call /node9/example/counter cyphal_ros2_bridge/srv/RegisterInteger32 '{}'
+ros2 service call /node9/example/counter cyphal_ros2_bridge/srv/RegisterInteger32 '{write: true, value: 42}'
+```
+
+В ответе `value` содержит фактическое значение, возвращённое узлом. Флаги `is_mutable` и `persistent` показывают, можно ли менять регистр и сохраняется ли он при перезапуске. При таймауте, отсутствии регистра, несовпадении типа, массиве вместо скаляра или попытке записи в регистр только для чтения возвращается `success: false`.
+
+#### Топики
 
 Bidirectional топик с разными портами:
 
@@ -131,6 +145,8 @@ Bidirectional топик с разными портами:
 
 ---
 
-## Примечания
+## Асинхронные вызовы сервисов и регистров
 
-> Сервисы ROS<->Cyphal поддерживаются, но они немного бьют по производительности из-за того, что ROS-сервисы на C++ ожидают ответа сразу же (return из функции обработчика), а cyphal-сервисы могут выполняться неопределенно долго. Поэтому на каждый вызов сервиса (или регистра) используется thread, который ждет ответа из cyphal до определенного таймаут. В будущем надо переписать это на асинхронный код, но пока и так сойдет.
+Мост возвращает ответ ROS, когда получает результат Cyphal или истекает таймаут. Пока запрос выполняется, ROS продолжает обрабатывать топики, таймеры и другие вызовы. Таймер ROS вызывает `CyphalAsync::poll()` раз в 1 мс.
+
+Если мост отклоняет запрос, очередь заполнена или истёк таймаут, мост пишет предупреждение и возвращает ROS-ответ со значениями полей по умолчанию. После таймаута записи проверьте фактическое значение регистра перед повторной записью.

@@ -7,7 +7,7 @@ from pathlib import Path
 import pycyphal
 import pycyphal.application
 from pycyphal.application import make_transport
-from pycyphal.application.register import Natural16, Natural32, ValueProxy, Integer32, String
+from pycyphal.application.register import Natural16, Natural32, ValueProxy, Integer32, String, Bit, Real32
 
 import uavcan.node
 from uavcan.primitive.scalar import Integer32_1_0 as ScalarInt32
@@ -57,12 +57,16 @@ class SimpleCyphalNode:
     def _setup_registers(self):
         self.node.registry["example.str"] = String("example")
         self.node.registry["example.counter"] = Integer32([1234])
+        self.node.registry["example.enabled"] = Bit([True])
+        self.node.registry["example.gain"] = Real32([1.5])
 
     def _setup_echo_provider(self):
         self.echo_srv = self.node.get_server(echo_service_1_0, ECHO_PROVIDER_PORT)
 
         async def handle_echo(req: echo_service_1_0.Request, metadata):
             print(f"[Provider] Received echo request: {req.ping}")
+            if bytes(req.ping.value) == b"__delay_70ms__":
+                await asyncio.sleep(0.070)
             return echo_service_1_0.Response(req.ping)
 
         print(f"[Provider] Started serving echo on port {ECHO_PROVIDER_PORT}")
