@@ -62,7 +62,8 @@ void BridgeNode::hbeat_cb() {
     static CanardTransferID hbeat_transfer_id = 0;
 
     HBeat heartbeat_msg{};
-    heartbeat_msg.uptime = static_cast<uint32_t>(round(get_clock()->now().seconds()));
+    heartbeat_msg.uptime = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now() - started_at).count();
     heartbeat_msg.health.value = uavcan_node_Health_1_0_NOMINAL;
     heartbeat_msg.mode.value = uavcan_node_Mode_1_0_OPERATIONAL;
     interface->send_msg<HBeat>(

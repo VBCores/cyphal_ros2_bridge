@@ -38,6 +38,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
     "msg/HMIBeeper.msg"
     "msg/HMILed.msg"
     "msg/PowerButtons.msg"
+    "msg/DriveSimpleState.msg"
     "srv/CallHMIBeeper.srv"
     "srv/CallHMILed.srv"
     "srv/RegisterBoolean.srv"
@@ -54,6 +55,7 @@ cyphal_add_dsdl_types(cyphal_bridge
     TYPE_REPOS
         ${CMAKE_CURRENT_SOURCE_DIR}/libs/types/public_regulated_data_types
         ${CMAKE_CURRENT_SOURCE_DIR}/libs/types/voltbro
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/types/legacy
 )
 
 target_include_directories(cyphal_bridge PUBLIC

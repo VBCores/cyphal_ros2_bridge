@@ -28,10 +28,15 @@
 
 #include <uavcan/diagnostic/Record_1_1.hpp>
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
+
+#include <legacy/DriveSimpleState_1_0.hpp>
+#include <cyphal_ros2_bridge/msg/drive_simple_state.hpp>
 
 #include <voltbro/echo/echo_service_1_0.hpp>
 #include <cyphal_ros2_bridge/srv/echo.hpp>
 
+using CyphalDriveSimpleState = legacy_DriveSimpleState_1_0;
 using EchoRequest = voltbro_echo_echo_service_Request_1_0;
 using EchoResponse = voltbro_echo_echo_service_Response_1_0;
 using Integer32 = uavcan_primitive_scalar_Integer32_1_0;
@@ -59,6 +64,24 @@ inline ToB translate_cyphal_msg(FromA, CanardRxTransfer*);
 
 inline std::string uavcan_to_std(const uavcan_primitive_String_1_0& uavcan_string) {
     return std::string(reinterpret_cast<const char*>(uavcan_string.value.elements), uavcan_string.value.count);
+}
+
+// -------- Drive State Simple ---------
+
+template <>
+inline cyphal_ros2_bridge::msg::DriveSimpleState translate_cyphal_msg(
+    const CyphalDriveSimpleState& cyphal_msg, CanardRxTransfer* /*transfer*/
+) {
+    auto ros_msg = cyphal_ros2_bridge::msg::DriveSimpleState();
+
+    ros_msg.angle = cyphal_msg.angle.radian;
+    ros_msg.velocity = cyphal_msg.velocity.radian_per_second;
+    ros_msg.current = cyphal_msg.current.ampere;
+    ros_msg.bus_voltage = cyphal_msg.bus_voltage.volt;
+    ros_msg.current_coil_voltage = cyphal_msg.current_coil_voltage.volt;
+    ros_msg.has_fault = cyphal_msg.has_fault.value;
+
+    return ros_msg;
 }
 
 // ---------- HMI LED service ----------
@@ -295,6 +318,18 @@ inline diagnostic_msgs::msg::DiagnosticStatus translate_cyphal_msg(
     ros_diagnostic.level = severity;
 
     return ros_diagnostic;
+}
+
+template <>
+inline diagnostic_msgs::msg::DiagnosticArray translate_cyphal_msg(
+    const DiagnosticRecord& diagnostic, CanardRxTransfer* transfer
+) {
+    diagnostic_msgs::msg::DiagnosticArray array;
+    array.header.frame_id = "base_link";
+    array.header.stamp = rclcpp::Clock().now();
+    array.status.push_back(translate_cyphal_msg<const DiagnosticRecord&, diagnostic_msgs::msg::DiagnosticStatus>(
+        diagnostic, transfer));
+    return array;
 }
 
 }

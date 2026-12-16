@@ -59,7 +59,11 @@
 
 #### Примеры
 
-Диагностика `uavcan.diagnostic.Record.1.1` поддерживает только чтение из Cyphal в ROS.
+Для чтения из Cyphal в ROS доступны также следующие типы.
+
+- `Diagnostic` и `DiagnosticArray` преобразуют `uavcan.diagnostic.Record.1.1` в отдельный статус или массив с одним статусом. Для массива используется `frame_id` со значением `base_link`.
+- `PowerButtons` передаёт состояние кнопок питания.
+- `DriveStateSimple` поддерживает исходный 21-байтовый формат [state_simple.1.0](libs/types/legacy/DriveSimpleState.1.0.dsdl) из версии cyphal-types `0eed085`. Одноимённый тип из текущего подмодуля имеет другую структуру и несовместим с этим биндингом.
 
 ```json
 {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 
 #include <rclcpp/rclcpp.hpp>
@@ -28,6 +29,7 @@ enum class ROSDirection {
 
 class BridgeNode : public rclcpp::Node {
 private:
+    const std::chrono::steady_clock::time_point started_at = std::chrono::steady_clock::now();
     json config_json;
     std::shared_ptr<CyphalAsync> interface;
 
